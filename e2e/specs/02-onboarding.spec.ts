@@ -37,6 +37,15 @@ test.describe("creating a team", () => {
     await page.getByRole("button", { name: "Create team" }).click();
     await page.waitForURL(/\/o\/e2enorascaf\/calendar/);
     await expect(page.getByText("Your team is ready")).toBeVisible();
+    // the "View booking page" button must be readable in both themes (it was white on white in dark mode)
+    const link = page.getByTestId("welcome-booking-link");
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const [fg, bg] = await link.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
+      const lum = (c: string) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+      expect(ratio, `${scheme}: text ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
     await page.goto("/o/e2enorascaf/services");
     await expect(page.getByText("Standard appointment")).toBeVisible();
     await expect(page.getByText("Consultation").first()).toBeVisible();

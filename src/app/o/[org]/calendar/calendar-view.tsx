@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TZDate } from "@date-fns/tz";
 import { ChevronLeft, ChevronRight, Plus, PartyPopper, Users } from "lucide-react";
-import { Button, buttonClass } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Avatar } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
@@ -507,7 +507,12 @@ function Welcome({ slug }: { slug: string }) {
         <div className="text-[17px] font-semibold">Your team is ready.</div>
         <div className="text-[14px] text-white/80">We added starter services and Mon–Fri, 9–5 hours. Tweak them, then share your booking page.</div>
       </div>
-      <a href={`/${slug}`} target="_blank" className={buttonClass("gray", "sm", true, "bg-white text-[#007AFF] hover:bg-white/90")}>View booking page</a>
+      {/* The banner is blue in both themes, so this button is fixed white with dark-blue text. It is not built from buttonClass:
+          that joins classes without merging, so the variant's own theme text colour (white in dark mode) would sit next to ours and win. */}
+      <a href={`/${slug}`} target="_blank" rel="noopener" data-testid="welcome-booking-link"
+        className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#0050B3] transition hover:bg-white/90 active:scale-[0.97] sm:h-8 sm:px-3 sm:text-[13px]">
+        View booking page
+      </a>
       <button onClick={() => setOpen(false)} className="h-10 text-[14px] font-medium text-white/80 hover:text-white">Dismiss</button>
     </div>
   );

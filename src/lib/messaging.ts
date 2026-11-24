@@ -7,6 +7,7 @@ import { isEntitled } from "@/lib/billing";
 import { normalizePhone } from "@/lib/phone";
 import { finalizeSms } from "@/lib/sms";
 import { renderEmail, renderText, type Vars } from "@/lib/templates";
+import { buildInvite } from "@/lib/ics";
 import { DEFAULT_WORKFLOWS, type Channel, type Trigger } from "@/lib/workflow-defaults";
 import type { BookingAnswer } from "@/lib/types";
 
@@ -22,6 +23,8 @@ export interface BookingForMessage {
   /** The dates of the repeating series this booking belongs to (filled in by loadBooking). */
   series?: { interval_weeks: number; dates: string[] } | null;
   series_id?: string | null;
+  /** Set for a group-class booking (one calendar event per class, not per booking). */
+  session_id?: string | null;
   /** How many spots a class booking holds. */
   spots?: number;
   id: string;
@@ -46,7 +49,7 @@ export interface BookingForMessage {
 }
 
 export const BOOKING_SELECT =
-  "id, answers, series_id, spots, service_id, member_id, created_at, customer_address, starts_at, ends_at, status, service_name, price_cents, deposit_cents, currency, payment_status, manage_token, customer:customers(name, email, phone, sms_consent_at), location:locations(name, address), member:memberships(display_name), service:services(location_type, location_detail, duration_minutes), org:organizations(id, name, slug, timezone, address, phone, accent_color, notify_push, reminder_hours_before)";
+  "id, answers, series_id, session_id, spots, service_id, member_id, created_at, customer_address, starts_at, ends_at, status, service_name, price_cents, deposit_cents, currency, payment_status, manage_token, customer:customers(name, email, phone, sms_consent_at), location:locations(name, address), member:memberships(display_name), service:services(location_type, location_detail, duration_minutes), org:organizations(id, name, slug, timezone, address, phone, accent_color, notify_push, reminder_hours_before)";
 
 export async function loadBooking(bookingId: string): Promise<BookingForMessage | null> {
   if (!env.supabaseServiceKey) return null;
@@ -114,10 +117,16 @@ export function fromAddress(businessName: string) {
   return name ? `${name} <${address}>` : env.emailFrom;
 }
 
-export async function sendEmail(o: { to: string; businessName: string; subject: string; html: string; text: string; replyTo?: string }): Promise<{ ok: boolean; error?: string }> {
+export interface EmailAttachment { filename: string; content: Buffer; contentType: string }
+
+export async function sendEmail(o: { to: string; businessName: string; subject: string; html: string; text: string; replyTo?: string; attachments?: EmailAttachment[] }): Promise<{ ok: boolean; error?: string }> {
   if (!features.email) return { ok: false, error: "Email isn't set up on this server." };
   try {
-    const { error } = await new Resend(env.resendApiKey).emails.send({ from: fromAddress(o.businessName), to: o.to, subject: o.subject, html: o.html, text: o.text, ...(o.replyTo ? { replyTo: o.replyTo } : {}) });
+    const { error } = await new Resend(env.resendApiKey).emails.send({
+      from: fromAddress(o.businessName), to: o.to, subject: o.subject, html: o.html, text: o.text,
+      ...(o.replyTo ? { replyTo: o.replyTo } : {}),
+      ...(o.attachments?.length ? { attachments: o.attachments } : {}),
+    });
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
@@ -138,6 +147,91 @@ export async function sendSms(to: string, body: string): Promise<{ ok: boolean; 
     return { ok: false, error: j.message ?? `Twilio error ${res.status}` };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
+  }
+}
+
+/* ───────────────────────────── Calendar invites ───────────────────────────── */
+
+type InviteTrigger = "booking_confirmed" | "booking_rescheduled" | "booking_cancelled";
+const INVITE_TRIGGERS: ReadonlySet<Trigger> = new Set<Trigger>(["booking_confirmed", "booking_rescheduled", "booking_cancelled"]);
+
+/** The invite file for one booking: add or update it (confirmed, rescheduled) or remove it (cancelled). */
+function inviteFile(b: BookingForMessage, trigger: InviteTrigger, who: { name: string; email: string }, summary: string, description: string): EmailAttachment {
+  const method = trigger === "booking_cancelled" ? "CANCEL" : "REQUEST";
+  const from = env.emailFrom.match(/<([^>]+)>/)?.[1] ?? env.emailFrom;
+  const ics = buildInvite({
+    uid: `${b.id}@tempo`, // the same one the "Add to Calendar" download uses, so they are one event
+    method,
+    sequence: Math.floor(Date.now() / 1000), // only ever goes up, so a newer invite always wins over an older one
+    start: b.starts_at,
+    end: b.ends_at,
+    summary,
+    description,
+    location: bookingVars(b).location || undefined,
+    organizer: { name: b.org.name, email: from },
+    attendee: who,
+  });
+  return { filename: "invite.ics", content: Buffer.from(ics, "utf8"), contentType: `text/calendar; charset=utf-8; method=${method}` };
+}
+
+function customerInvite(b: BookingForMessage, trigger: Trigger): EmailAttachment[] | undefined {
+  if (!b.customer || !INVITE_TRIGGERS.has(trigger)) return undefined;
+  const v = bookingVars(b);
+  const cancelled = trigger === "booking_cancelled";
+  return [inviteFile(
+    b,
+    trigger as InviteTrigger,
+    { name: b.customer.name, email: b.customer.email },
+    `${b.service_name} — ${b.org.name}`,
+    [b.member ? `With ${b.member.display_name}.` : "", cancelled ? "This booking was cancelled." : `Manage or cancel: ${v.manage_link}`].filter(Boolean).join(" "),
+  )];
+}
+
+const htmlEscape = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/**
+ * Emails the staff member the same calendar invite, so the booking is on their calendar even if they have not connected
+ * one in Tempo. Skipped when they HAVE connected one (Tempo already puts the event there, a second would double it), for
+ * group classes (one calendar event per class, not per customer) and when the member has no email. Never throws.
+ */
+export async function sendStaffInvite(b: BookingForMessage, trigger: Trigger) {
+  try {
+    if (!INVITE_TRIGGERS.has(trigger) || b.session_id || !b.customer || !env.supabaseServiceKey) return;
+    const admin = createAdminClient();
+    const [{ data: m }, { count: connected }] = await Promise.all([
+      admin.from("memberships").select("email, user_id, display_name").eq("id", b.member_id).maybeSingle(),
+      admin.from("calendar_connections").select("id", { count: "exact", head: true }).eq("member_id", b.member_id).eq("status", "active"),
+    ]);
+    if (!m || (connected ?? 0) > 0) return;
+    let email = (m.email as string | null) ?? null;
+    if (!email && m.user_id) email = (await admin.auth.admin.getUserById(m.user_id as string)).data.user?.email ?? null;
+    if (!email) return;
+
+    const v = bookingVars(b);
+    const label = { booking_confirmed: "New booking", booking_rescheduled: "Rescheduled", booking_cancelled: "Cancelled" }[trigger as InviteTrigger];
+    const subject = `${label}: ${b.service_name} with ${b.customer.name}, ${v.date_time}`;
+    const lines = [
+      `${label}: ${b.service_name}`,
+      `Customer: ${b.customer.name}${b.customer.phone ? ` (${b.customer.phone})` : ""}`,
+      `When: ${v.date_time}`,
+      ...(v.location ? [`Where: ${v.location}`] : []),
+      `Open in Tempo: ${env.appUrl}/o/${b.org.slug}/bookings`,
+    ];
+    const note = "The calendar file is attached: open it to add (or remove) this booking on your calendar.";
+    const html = `<div style="font-family:-apple-system,Segoe UI,Inter,sans-serif;max-width:480px;margin:0 auto;padding:24px 20px;color:#1d1d1f">${lines
+      .map((l, i) => `<p style="margin:0 0 ${i === 0 ? 14 : 6}px;${i === 0 ? "font-size:18px;font-weight:600" : "font-size:15px"}">${htmlEscape(l)}</p>`)
+      .join("")}<p style="margin:18px 0 0;font-size:13px;color:#6e6e73">${note}</p></div>`;
+    const res = await sendEmail({
+      to: email,
+      businessName: b.org.name,
+      subject,
+      html,
+      text: `${lines.join("\n")}\n\n${note}`,
+      attachments: [inviteFile(b, trigger as InviteTrigger, { name: (m.display_name as string) || "Team", email }, `${b.service_name} with ${b.customer.name}`, lines.slice(1).join("\n"))],
+    });
+    if (!res.ok) console.error("[messaging] staff invite:", res.error);
+  } catch (e) {
+    console.error("[messaging] staff invite", e);
   }
 }
 
@@ -209,6 +303,8 @@ interface SendContext {
   vars: Vars;
   /** When set, a second send with the same key is skipped (reminders, one confirmation per day). */
   dedupeKey: string | null;
+  /** Files to attach to an email step (the calendar invite). */
+  attachments?: EmailAttachment[];
 }
 
 /** Sends one step to `to` (an email address or an international phone number) and records it. */
@@ -238,7 +334,7 @@ async function sendStep(c: SendContext, wf: { id: string; name: string }, step: 
   let result: { ok: boolean; error?: string };
   if (step.channel === "email") {
     const e = renderEmail({ subject: step.subject, body: step.body, vars: c.vars, accent: c.accent || "#007AFF", phone: c.businessPhone });
-    result = await sendEmail({ to, businessName: c.businessName, subject: e.subject, html: e.html, text: e.text });
+    result = await sendEmail({ to, businessName: c.businessName, subject: e.subject, html: e.html, text: e.text, attachments: c.attachments });
   } else {
     result = await sendSms(to, finalizeSms(renderText(step.body, c.vars)));
   }
@@ -247,7 +343,7 @@ async function sendStep(c: SendContext, wf: { id: string; name: string }, step: 
 }
 
 /** Sends one step of a workflow for one booking, and records it. */
-async function deliver(b: BookingForMessage, wf: { id: string; name: string }, step: LoadedStep, opts: { dedupe?: boolean } = {}): Promise<boolean> {
+async function deliver(b: BookingForMessage, wf: { id: string; name: string }, step: LoadedStep, opts: { dedupe?: boolean; trigger?: Trigger } = {}): Promise<boolean> {
   if (!b.customer) return false;
   let to: string | null;
   if (step.channel === "email") to = b.customer.email;
@@ -263,6 +359,8 @@ async function deliver(b: BookingForMessage, wf: { id: string; name: string }, s
       inquiryId: null,
       vars: bookingVars(b),
       dedupeKey: opts.dedupe ? `${step.id}:${b.id}:${b.starts_at}` : null,
+      // Confirmation, reschedule and cancellation emails carry a calendar invite, so the booking lands on (or leaves) the customer's calendar.
+      attachments: step.channel === "email" && opts.trigger ? customerInvite(b, opts.trigger) : undefined,
     },
     wf,
     step,
@@ -345,7 +443,7 @@ export async function fireTrigger(b: BookingForMessage, trigger: Trigger) {
     for (const w of (data ?? []) as unknown as LoadedWorkflow[]) {
       if (!appliesTo(w, b.service_id)) continue;
       for (const step of [...w.steps].sort((x, y) => x.position - y.position)) {
-        if (step.enabled) await deliver(b, w, step);
+        if (step.enabled) await deliver(b, w, step, { trigger });
       }
     }
   } catch (e) {

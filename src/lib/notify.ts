@@ -3,7 +3,7 @@ import { Resend } from "resend";
 import { env, features } from "@/lib/env";
 import { syncBookingCalendar } from "@/lib/calendar/sync";
 import { pushBookingEvent } from "@/lib/push";
-import { fireTrigger, loadBooking } from "@/lib/messaging";
+import { fireTrigger, loadBooking, sendStaffInvite } from "@/lib/messaging";
 import type { Trigger } from "@/lib/workflow-defaults";
 
 type Kind = "confirmation" | "cancellation" | "rescheduled" | "request" | "declined";
@@ -33,6 +33,8 @@ export async function notifyBooking(bookingId: string, kind: Kind, opts: { by?: 
     if (opts.push !== false && (kind === "confirmation" || kind === "request" || kind === "rescheduled" || kind === "cancellation")) {
       await pushBookingEvent(b, kind, opts.by);
     }
+    // The staff member's calendar invite doesn't depend on whether the customer is told.
+    await sendStaffInvite(b, TRIGGER[kind]);
     // `customer: false` = staff chose not to email/text the customer.
     if (opts.customer === false) return;
     await fireTrigger(b, TRIGGER[kind]);
