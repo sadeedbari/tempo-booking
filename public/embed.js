@@ -8,6 +8,8 @@
  * Add data-floating to the script tag for a floating "Book now" button.
  * JavaScript: Tempo.open({ slug, service }) / Tempo.close().
  * Fires a "tempo:booked" event on window when a booking is made.
+ * The booking form pre-loads in the background (when a Book button is on screen, or on hover/touch), so the pop-up opens fast.
+ * JavaScript: Tempo.preload({ slug, service }) starts that early yourself.
  *
  * Contact form ("ask a question before booking"):
  *   <button data-tempo-contact>Ask a question</button>            pop-up
@@ -39,6 +41,7 @@
     var css =
       ".tempo-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);opacity:0;transition:opacity .2s ease}" +
       ".tempo-overlay.tempo-in{opacity:1}" +
+      ".tempo-overlay.tempo-warm{visibility:hidden;pointer-events:none}" +
       ".tempo-modal{position:relative;width:min(1040px,94vw);height:min(720px,90vh);background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.4);transform:translateY(12px) scale(.985);transition:transform .25s cubic-bezier(.2,.8,.2,1)}" +
       ".tempo-modal.tempo-contact{width:min(560px,94vw);height:min(700px,92vh)}" +
       ".tempo-inline{display:block;width:100%;border:0;min-height:420px;background:transparent;color-scheme:normal}" +
@@ -63,32 +66,23 @@
     return opts.service ? u + "?service=" + encodeURIComponent(opts.service) : u;
   }
 
-  function open(opts) {
-    opts = opts || {};
-    opts.slug = opts.slug || DEFAULT_SLUG;
-    opts.service = opts.service || "";
-    if (!opts.slug) {
-      console.error("[Tempo] No business set. Add data-slug to the embed script, or call Tempo.open({ slug }).");
-      return;
-    }
-    if (overlay) return;
-    injectStyles();
-    lastFocus = document.activeElement;
-    prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+  // A pop-up that has already been built and has its booking form loading, hidden, so opening it is instant.
+  var warm = null; // { url, overlay, closeBtn }
+  var lastOpts = null;
 
-    overlay = document.createElement("div");
-    overlay.className = "tempo-overlay";
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-modal", "true");
-    overlay.setAttribute("aria-label", opts.kind === "contact" ? "Send a message" : "Book an appointment");
+  function build(opts, url, hidden) {
+    var el = document.createElement("div");
+    el.className = "tempo-overlay" + (hidden ? " tempo-warm" : "");
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", opts.kind === "contact" ? "Send a message" : "Book an appointment");
 
     var modal = document.createElement("div");
     modal.className = "tempo-modal" + (opts.kind === "contact" ? " tempo-contact" : "");
     var spin = document.createElement("div");
     spin.className = "tempo-spin";
     var frame = document.createElement("iframe");
-    frame.src = frameUrl(opts);
+    frame.src = url;
     frame.title = opts.kind === "contact" ? "Contact form" : "Booking";
     if (opts.kind !== "contact") frame.setAttribute("allow", "payment");
     frame.addEventListener("load", function () {
@@ -102,16 +96,63 @@
 
     modal.appendChild(spin);
     modal.appendChild(frame);
-    overlay.appendChild(modal);
-    overlay.appendChild(closeBtn);
-    overlay.addEventListener("mousedown", function (e) {
-      if (e.target === overlay) close();
+    el.appendChild(modal);
+    el.appendChild(closeBtn);
+    el.addEventListener("mousedown", function (e) {
+      if (e.target === el) close();
     });
-    document.body.appendChild(overlay);
+    document.body.appendChild(el);
+    return { url: url, overlay: el, closeBtn: closeBtn };
+  }
+
+  function discardWarm() {
+    if (warm && warm.overlay.parentNode) warm.overlay.parentNode.removeChild(warm.overlay);
+    warm = null;
+  }
+
+  /** Starts loading the booking form in the background (hidden) for what a visitor is likely to open next. */
+  function warmUp(opts) {
+    opts = opts || {};
+    opts.slug = opts.slug || DEFAULT_SLUG;
+    opts.service = opts.service || "";
+    if (!opts.slug || overlay || !document.body) return;
+    var url = frameUrl(opts);
+    if (warm && warm.url === url) return;
+    discardWarm();
+    injectStyles();
+    warm = build(opts, url, true);
+  }
+
+  function open(opts) {
+    opts = opts || {};
+    opts.slug = opts.slug || DEFAULT_SLUG;
+    opts.service = opts.service || "";
+    if (!opts.slug) {
+      console.error("[Tempo] No business set. Add data-slug to the embed script, or call Tempo.open({ slug }).");
+      return;
+    }
+    if (overlay) return;
+    injectStyles();
+    lastOpts = { slug: opts.slug, service: opts.service, kind: opts.kind };
+    lastFocus = document.activeElement;
+    prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    var url = frameUrl(opts);
+    var parts;
+    if (warm && warm.url === url) {
+      parts = warm; // already loaded (or loading): just show it
+      warm = null;
+      parts.overlay.classList.remove("tempo-warm");
+    } else {
+      discardWarm();
+      parts = build(opts, url, false);
+    }
+    overlay = parts.overlay;
     requestAnimationFrame(function () {
       if (overlay) overlay.classList.add("tempo-in");
     });
-    closeBtn.focus();
+    parts.closeBtn.focus();
   }
 
   function close() {
@@ -124,6 +165,10 @@
     }, 200);
     document.body.style.overflow = prevOverflow;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
+    if (lastOpts) {
+      var again = lastOpts;
+      setTimeout(function () { warmUp(again); }, 1500);
+    }
   }
 
   document.addEventListener("keydown", function (e) {
@@ -221,5 +266,59 @@
     else document.addEventListener("DOMContentLoaded", mount);
   }
 
-  window.Tempo = { __loaded: true, open: open, close: close, mount: mountForms };
+  // ── Pre-loading. The pop-up used to start loading the booking form only when clicked, so the visitor waited for the
+  // whole page. Now it starts as soon as someone shows interest, or once a Book button is on screen, and the click
+  // just reveals it. Skipped on data-saver and very slow connections, where it would cost more than it saves.
+  function optsFor(el) {
+    var contact = el.hasAttribute("data-tempo-contact");
+    var slug = el.getAttribute("data-tempo-slug") || "";
+    var service = el.getAttribute("data-tempo-service") || "";
+    if (!contact && !slug && el.href) {
+      try {
+        var u = new URL(el.href);
+        if (u.origin === ORIGIN) {
+          slug = u.pathname.split("/")[1] || "";
+          service = service || u.searchParams.get("service") || "";
+        }
+      } catch (err) {
+        void err;
+      }
+    }
+    return { slug: slug || DEFAULT_SLUG, service: service, kind: contact ? "contact" : undefined };
+  }
+  var TRIGGERS = "[data-tempo-open],[data-tempo-service],[data-tempo-contact]";
+  function onInterest(e) {
+    var el = e.target && e.target.closest ? e.target.closest(TRIGGERS) : null;
+    if (el) warmUp(optsFor(el));
+  }
+  ["pointerover", "touchstart", "focusin"].forEach(function (name) {
+    document.addEventListener(name, onInterest, { passive: true });
+  });
+  function slowConnection() {
+    var c = navigator.connection;
+    return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || "")));
+  }
+  function warmWhenVisible() {
+    if (slowConnection() || !("IntersectionObserver" in window)) return;
+    var targets = document.querySelectorAll("[data-tempo-open]:not([data-tempo-contact]),.tempo-float");
+    if (!targets.length) return;
+    var done = false;
+    var io = new IntersectionObserver(function (entries) {
+      if (done) return;
+      for (var i = 0; i < entries.length; i++) {
+        if (!entries[i].isIntersecting) continue;
+        done = true;
+        io.disconnect();
+        var el = entries[i].target;
+        var o = el.classList.contains("tempo-float") ? { slug: DEFAULT_SLUG, service: DEFAULT_SERVICE } : optsFor(el);
+        (window.requestIdleCallback || function (f) { setTimeout(f, 300); })(function () { warmUp(o); }, { timeout: 2500 });
+        return;
+      }
+    }, { threshold: 0.1 });
+    for (var i = 0; i < targets.length; i++) io.observe(targets[i]);
+  }
+  if (document.readyState === "complete") warmWhenVisible();
+  else window.addEventListener("load", warmWhenVisible);
+
+  window.Tempo = { __loaded: true, open: open, close: close, mount: mountForms, preload: warmUp };
 })();

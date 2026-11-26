@@ -202,7 +202,7 @@ test.describe("on another website", () => {
 
     // pop-up: opens over the page with the service pre-selected, closes with Escape
     await page.getByRole("button", { name: "Ask a question" }).click();
-    const modal = page.locator(".tempo-modal.tempo-contact");
+    const modal = page.locator(".tempo-overlay:not(.tempo-warm) .tempo-modal.tempo-contact"); // shown pop-ups only: a hidden pre-loaded one may exist
     await expect(modal).toBeVisible();
     const popup = modal.frameLocator("iframe");
     await expect(popup.getByLabel("Service you're interested in")).toHaveValue(S.orgA.services.haircut);
@@ -225,12 +225,12 @@ test.describe("on another website", () => {
     await hostPage(page, `<button data-tempo-open>Book now</button><button data-tempo-contact>Ask</button>
       <script src="${BASE}/embed.js" data-slug="${slug}" async></script>`);
     await page.getByRole("button", { name: "Book now" }).click();
-    await expect(page.locator(".tempo-modal:not(.tempo-contact) iframe")).toBeVisible();
-    await expect(page.locator(".tempo-modal.tempo-contact")).toHaveCount(0);
+    await expect(page.locator(".tempo-overlay:not(.tempo-warm) .tempo-modal:not(.tempo-contact) iframe")).toBeVisible();
+    await expect(page.locator(".tempo-overlay:not(.tempo-warm) .tempo-modal.tempo-contact")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page.locator(".tempo-modal")).toHaveCount(0);
+    await expect(page.locator(".tempo-overlay:not(.tempo-warm) .tempo-modal")).toHaveCount(0);
     await page.getByRole("button", { name: "Ask" }).click();
-    await expect(page.locator(".tempo-modal.tempo-contact")).toBeVisible();
+    await expect(page.locator(".tempo-overlay:not(.tempo-warm) .tempo-modal.tempo-contact")).toBeVisible();
     await ctx.close();
   });
 });
