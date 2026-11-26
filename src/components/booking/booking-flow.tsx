@@ -405,8 +405,9 @@ export function BookingFlow({
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="Full name" className="sm:col-span-2"><Input name="name" autoComplete="name" required autoFocus /></Field>
                   <Field label="Email"><Input name="email" type="email" autoComplete="email" required /></Field>
-                  <Field label="Phone" hint="Optional.">
-                    <Input name="phone" type="tel" autoComplete="tel" />
+                  {/* A phone-call service is useless without a number to call, so it is required there. */}
+                  <Field label="Phone" hint={service.location_type === "phone" ? "Required: we will call you on this number." : "Optional."}>
+                    <Input name="phone" type="tel" autoComplete="tel" required={service.location_type === "phone"} />
                   </Field>
                   {/* Always shown and never ticked for the customer: text messages need their own, clearly worded yes. */}
                   <div className="sm:col-span-2" data-testid="sms-consent">

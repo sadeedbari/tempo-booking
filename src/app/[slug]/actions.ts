@@ -147,8 +147,12 @@ export async function book(input: {
 
   // Store phone numbers in international format so texts can actually be delivered.
   let phone = input.phone.trim();
+  const { data: pub } = await supabase.rpc("get_public_org", { p_slug: input.slug });
+  // A phone-call service needs a number to call (the form requires it too; this stops a request that skips the form).
+  if (!phone && (pub as PublicOrg | null)?.services.find((x) => x.id === input.serviceId)?.location_type === "phone") {
+    return { ok: false, error: "Please enter your phone number: we will call you on it." };
+  }
   if (phone) {
-    const { data: pub } = await supabase.rpc("get_public_org", { p_slug: input.slug });
     const normalized = normalizePhone(phone, (pub as PublicOrg | null)?.org.currency);
     if (!normalized) return { ok: false, error: "That phone number doesn't look right. Include the area code, or leave it blank." };
     phone = normalized;
