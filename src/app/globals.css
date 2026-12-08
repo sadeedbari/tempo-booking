@@ -281,3 +281,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Inside the glass pop-up on another website the secondary greys are firmer than in the app: they sit on a see-through panel,
+   so the app's already-translucent greys would be hard to read. */
+html[data-embed][data-theme="light"] {
+  --label-2: rgba(36, 36, 42, 0.88);
+  --label-3: rgba(36, 36, 42, 0.7);
+}
+html[data-embed][data-theme="dark"] {
+  --label-2: rgba(245, 245, 250, 0.86);
+  --label-3: rgba(245, 245, 250, 0.66);
+}

@@ -42,16 +42,16 @@
     var GLASS = "-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(34px) saturate(1.7)";
     var css =
       // the dimmer behind the pop-up: light, so the page stays recognisable and the glass has something to frost
-      ".tempo-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(10,12,20,.28);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);opacity:0;transition:opacity .2s ease}" +
-      ".tempo-overlay.tempo-in{opacity:1}" +
+      ".tempo-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(10,12,20,0);transition:background-color .2s ease}" +
+      ".tempo-overlay.tempo-in{background:rgba(10,12,20,.28)}" +
       ".tempo-overlay.tempo-warm{visibility:hidden;pointer-events:none}" +
       // the glass: translucent, blurred, with a thin bright edge; light and dark tints to match the host page
-      ".tempo-modal,.tempo-inline{" + GLASS + ";background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.55);box-shadow:0 24px 70px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.6)}" +
+      ".tempo-modal,.tempo-inline{" + GLASS + ";background:rgba(255,255,255,.74);border:1px solid rgba(255,255,255,.55);box-shadow:0 24px 70px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.6)}" +
       ".tempo-modal.tempo-dark,.tempo-inline.tempo-dark{background:rgba(26,27,32,.7);border-color:rgba(255,255,255,.16);box-shadow:0 24px 70px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}" +
-      ".tempo-modal{position:relative;width:min(1040px,94vw);height:min(720px,90vh);border-radius:24px;overflow:hidden;transform:translateY(12px) scale(.985);transition:transform .25s cubic-bezier(.2,.8,.2,1)}" +
+      ".tempo-modal{position:relative;width:min(1040px,94vw);height:min(720px,90vh);border-radius:24px;overflow:hidden;opacity:0;transform:translateY(12px) scale(.985);transition:transform .25s cubic-bezier(.2,.8,.2,1),opacity .2s ease}" +
       ".tempo-modal.tempo-contact{width:min(560px,94vw);height:min(700px,92vh)}" +
       ".tempo-inline{display:block;width:100%;min-height:420px;border-radius:24px}" +
-      ".tempo-overlay.tempo-in .tempo-modal{transform:none}" +
+      ".tempo-overlay.tempo-in .tempo-modal{opacity:1;transform:none}" +
       ".tempo-modal iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}" +
       ".tempo-spin{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:3px solid rgba(0,0,0,.12);border-top-color:rgba(0,0,0,.5);border-radius:50%;animation:tempo-rot .7s linear infinite}" +
       ".tempo-dark .tempo-spin{border-color:rgba(255,255,255,.18);border-top-color:rgba(255,255,255,.7)}" +

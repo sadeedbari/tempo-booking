@@ -124,6 +124,23 @@ test.describe("frosted glass that follows the host page's look", () => {
     });
   }
 
+  test("the glass really blurs the website behind it (the dimmer around it must not blur or fade, or it blocks the effect) and its grey text is firm", async ({ page }) => {
+    await customerSite(page, `<h1 style="font:700 56px system-ui">Big heading on the website</h1>` + BTN, `data-slug="${slug}"`, "margin:0;background:#f5f5f7;color:#111");
+    await open(page);
+    const overlay = await page.locator(".tempo-overlay").evaluate((el) => { const c = getComputedStyle(el); return { filter: c.backdropFilter || (c as any).webkitBackdropFilter || "none", opacity: c.opacity }; });
+    expect(overlay.filter, "an element with backdrop-filter or opacity below 1 becomes a backdrop root and stops the panel inside from seeing the page").toBe("none");
+    expect(overlay.opacity).toBe("1");
+    const modal = await page.locator(".tempo-modal").evaluate((el) => getComputedStyle(el).opacity);
+    expect(modal).toBe("1");
+    // the app's grey text is firmer inside the pop-up (it sits on a see-through panel)
+    const alpha = await page.frameLocator(".tempo-overlay iframe").locator("html").evaluate((el) => {
+      const v = getComputedStyle(el).getPropertyValue("--label-2").trim(); // the browser may report it as #rrggbbaa or rgba(...)
+      const hex = v.match(/^#[0-9a-f]{6}([0-9a-f]{2})$/i);
+      return hex ? parseInt(hex[1], 16) / 255 : Number(v.match(/([\d.]+)\)\s*$/)?.[1] ?? 0);
+    });
+    expect(alpha).toBeGreaterThanOrEqual(0.84);
+  });
+
   test("data-theme on the script tag overrides what the page looks like", async ({ page }) => {
     await customerSite(page, BTN, `data-slug="${slug}" data-theme="dark"`, "margin:0;background:#fff;color:#111");
     await open(page);
