@@ -211,7 +211,7 @@ export function BookingFlow({
   const assignedStaff = slot && !memberId && slot.memberIds.length === 1 ? staff.find((s) => s.id === slot.memberIds[0]) : null;
 
   return (
-    <div className={cn("relative", embed ? "h-dvh overflow-y-auto bg-surface" : "min-h-dvh")} style={{ ["--accent" as string]: accent, ["--accent-soft" as string]: `${accent}1a` }}>
+    <div className={cn("relative", embed ? "h-dvh overflow-y-auto" : "min-h-dvh")} style={{ ["--accent" as string]: accent, ["--accent-soft" as string]: `${accent}1a` }}>
       {!embed && (
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] opacity-60 blur-3xl"
           style={{ background: `radial-gradient(40% 60% at 20% 20%, ${accent}33, transparent), radial-gradient(35% 50% at 80% 10%, ${accent}22, transparent)` }} />

@@ -6,6 +6,7 @@
  *   <button data-tempo-open data-tempo-service="haircut">Book a haircut</button>
  *
  * Add data-floating to the script tag for a floating "Book now" button.
+ * The pop-up is frosted glass that takes its light or dark look from your page; force it with data-theme="light" or "dark".
  * JavaScript: Tempo.open({ slug, service }) / Tempo.close().
  * Fires a "tempo:booked" event on window when a booking is made.
  * The booking form pre-loads in the background (when a Book button is on screen, or on hover/touch), so the pop-up opens fast.
@@ -38,32 +39,104 @@
 
   function injectStyles() {
     if (document.getElementById("tempo-embed-styles")) return;
+    var GLASS = "-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(34px) saturate(1.7)";
     var css =
-      ".tempo-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);opacity:0;transition:opacity .2s ease}" +
+      // the dimmer behind the pop-up: light, so the page stays recognisable and the glass has something to frost
+      ".tempo-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(10,12,20,.28);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);opacity:0;transition:opacity .2s ease}" +
       ".tempo-overlay.tempo-in{opacity:1}" +
       ".tempo-overlay.tempo-warm{visibility:hidden;pointer-events:none}" +
-      ".tempo-modal{position:relative;width:min(1040px,94vw);height:min(720px,90vh);background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.4);transform:translateY(12px) scale(.985);transition:transform .25s cubic-bezier(.2,.8,.2,1)}" +
+      // the glass: translucent, blurred, with a thin bright edge; light and dark tints to match the host page
+      ".tempo-modal,.tempo-inline{" + GLASS + ";background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.55);box-shadow:0 24px 70px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.6)}" +
+      ".tempo-modal.tempo-dark,.tempo-inline.tempo-dark{background:rgba(26,27,32,.7);border-color:rgba(255,255,255,.16);box-shadow:0 24px 70px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}" +
+      ".tempo-modal{position:relative;width:min(1040px,94vw);height:min(720px,90vh);border-radius:24px;overflow:hidden;transform:translateY(12px) scale(.985);transition:transform .25s cubic-bezier(.2,.8,.2,1)}" +
       ".tempo-modal.tempo-contact{width:min(560px,94vw);height:min(700px,92vh)}" +
-      ".tempo-inline{display:block;width:100%;border:0;min-height:420px;background:transparent;color-scheme:normal}" +
+      ".tempo-inline{display:block;width:100%;min-height:420px;border-radius:24px}" +
       ".tempo-overlay.tempo-in .tempo-modal{transform:none}" +
-      ".tempo-modal iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}" +
+      ".tempo-modal iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}" +
       ".tempo-spin{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:3px solid rgba(0,0,0,.12);border-top-color:rgba(0,0,0,.5);border-radius:50%;animation:tempo-rot .7s linear infinite}" +
+      ".tempo-dark .tempo-spin{border-color:rgba(255,255,255,.18);border-top-color:rgba(255,255,255,.7)}" +
       "@keyframes tempo-rot{to{transform:rotate(360deg)}}" +
-      ".tempo-close{position:absolute;top:14px;right:18px;z-index:1;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#fff;font:400 30px/1 -apple-system,system-ui,sans-serif;cursor:pointer}" +
-      ".tempo-close:hover{background:rgba(255,255,255,.15)}" +
+      // the close button is its own small piece of glass, so it shows on any page
+      ".tempo-close{position:absolute;top:14px;right:18px;z-index:1;width:40px;height:40px;border:0;border-radius:50%;" + GLASS + ";background:rgba(20,22,30,.5);color:#fff;font:400 28px/1 -apple-system,system-ui,sans-serif;cursor:pointer}" +
+      ".tempo-close:hover{background:rgba(20,22,30,.65)}" +
       ".tempo-float{position:fixed;bottom:20px;right:20px;z-index:2147482000;border:0;border-radius:999px;padding:14px 22px;color:#fff;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);transition:transform .15s ease}" +
       ".tempo-float:hover{transform:translateY(-2px)}" +
       ".tempo-float.tempo-left{right:auto;left:20px}" +
-      "@media (max-width:640px){.tempo-modal{width:100%;height:100%;border-radius:0}.tempo-close{top:8px;right:8px;color:#111;background:rgba(255,255,255,.9)}}";
+      // phones: full screen, a little more opaque so text stays easy to read
+      "@media (max-width:640px){.tempo-modal{width:100%;height:100%;border-radius:0;border:0;background:rgba(255,255,255,.88)}.tempo-modal.tempo-dark{background:rgba(26,27,32,.86)}.tempo-close{top:8px;right:8px}}" +
+      // browsers without backdrop-filter get a solid panel instead (nothing to frost, so keep it readable)
+      "@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.tempo-modal,.tempo-inline{background:rgba(255,255,255,.98)}.tempo-modal.tempo-dark,.tempo-inline.tempo-dark{background:rgba(28,28,30,.98)}}" +
+      "@media (prefers-reduced-transparency:reduce){.tempo-modal,.tempo-inline{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(255,255,255,.98)}.tempo-modal.tempo-dark,.tempo-inline.tempo-dark{background:rgba(28,28,30,.98)}}";
     var style = document.createElement("style");
     style.id = "tempo-embed-styles";
     style.appendChild(document.createTextNode(css));
     document.head.appendChild(style);
   }
 
+  // The host page's look: "dark" or "light". The pop-up is frosted glass over the page, so the text inside has to suit
+  // what is behind it. Found from the page's own background (body, then html), then the visitor's system setting.
+  // A site can force it with data-theme="light" or "dark" on the script tag.
+  function channels(c) {
+    var m = c && c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 3 || p.some(isNaN)) return null;
+    if (p.length > 3 && p[3] === 0) return null; // transparent: look further up
+    return p;
+  }
+  function luminance(p) {
+    var l = p.slice(0, 3).map(function (v) {
+      v = v / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+  }
+  function hostTheme() {
+    var forced = script.getAttribute("data-theme");
+    if (forced === "light" || forced === "dark") return forced;
+    try {
+      var els = [document.body, document.documentElement];
+      var i, cs, p;
+      // 1. a plain background colour on the body, then on html
+      for (i = 0; i < els.length; i++) {
+        p = els[i] && channels(getComputedStyle(els[i]).backgroundColor);
+        if (p) return luminance(p) < 0.4 ? "dark" : "light";
+      }
+      // 2. a gradient or picture background: judge it by the colours written in it
+      for (i = 0; i < els.length; i++) {
+        cs = els[i] && getComputedStyle(els[i]).backgroundImage;
+        var found = cs ? cs.match(/rgba?\([^)]*\)/g) : null;
+        if (found && found.length) {
+          var sum = 0;
+          var n = 0;
+          found.forEach(function (c) {
+            var q = channels(c);
+            if (q) {
+              sum += luminance(q);
+              n++;
+            }
+          });
+          if (n) return sum / n < 0.4 ? "dark" : "light";
+        }
+      }
+      // 3. the page's text colour: light text means a dark page
+      p = channels(getComputedStyle(document.body).color);
+      if (p && luminance(p) > 0.6) return "dark";
+      if (p && luminance(p) < 0.2 && !(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)) return "light";
+      // 4. the visitor's own setting
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch (err) {
+      void err;
+      return "light";
+    }
+  }
+
   function frameUrl(opts) {
     var u = ORIGIN + "/embed/" + encodeURIComponent(opts.slug) + (opts.kind === "contact" ? "/contact" : "");
-    return opts.service ? u + "?service=" + encodeURIComponent(opts.service) : u;
+    var q = [];
+    if (opts.service) q.push("service=" + encodeURIComponent(opts.service));
+    q.push("theme=" + hostTheme());
+    return u + "?" + q.join("&");
   }
 
   // A pop-up that has already been built and has its booking form loading, hidden, so opening it is instant.
@@ -77,13 +150,15 @@
     el.setAttribute("aria-modal", "true");
     el.setAttribute("aria-label", opts.kind === "contact" ? "Send a message" : "Book an appointment");
 
+    var theme = hostTheme();
     var modal = document.createElement("div");
-    modal.className = "tempo-modal" + (opts.kind === "contact" ? " tempo-contact" : "");
+    modal.className = "tempo-modal" + (opts.kind === "contact" ? " tempo-contact" : "") + (theme === "dark" ? " tempo-dark" : "");
     var spin = document.createElement("div");
     spin.className = "tempo-spin";
     var frame = document.createElement("iframe");
     frame.src = url;
     frame.title = opts.kind === "contact" ? "Contact form" : "Booking";
+    frame.style.colorScheme = theme; // same as the page inside, otherwise the browser paints a solid backdrop behind it
     if (opts.kind !== "contact") frame.setAttribute("allow", "payment");
     frame.addEventListener("load", function () {
       if (spin.parentNode) spin.parentNode.removeChild(spin);
@@ -218,7 +293,9 @@
       h.setAttribute("data-tempo-mounted", "1");
       injectStyles();
       var f = document.createElement("iframe");
-      f.className = "tempo-inline";
+      var theme = hostTheme();
+      f.className = "tempo-inline" + (theme === "dark" ? " tempo-dark" : "");
+      f.style.colorScheme = theme;
       f.title = "Contact form";
       f.loading = "lazy";
       f.src = frameUrl({ slug: slug, service: h.getAttribute("data-tempo-service") || "", kind: "contact" });

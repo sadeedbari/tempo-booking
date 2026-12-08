@@ -198,6 +198,11 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+  /* Inside the pop-up on another website the glass behind shows through (see public/embed.js). */
+  html[data-embed],
+  html[data-embed] body {
+    background: transparent !important;
+  }
   body {
     background: var(--canvas);
     color: var(--label);

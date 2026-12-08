@@ -76,7 +76,7 @@ export function ContactForm({ data, embed, initialService }: { data: PublicConta
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] opacity-60 blur-3xl"
           style={{ background: `radial-gradient(40% 60% at 20% 20%, ${accent}33, transparent), radial-gradient(35% 50% at 80% 10%, ${accent}22, transparent)` }} />
       )}
-      <main className={cn("mx-auto w-full bg-surface p-5 sm:p-7", embed ? "max-w-none rounded-[20px]" : "max-w-xl rounded-[24px] shadow-md hairline")}>
+      <main className={cn("mx-auto w-full p-5 sm:p-7", embed ? "max-w-none rounded-[20px]" : "max-w-xl rounded-[24px] bg-surface shadow-md hairline")}>
         <div className="flex items-center gap-3">
           {org.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element

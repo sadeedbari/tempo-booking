@@ -26,7 +26,10 @@ export const viewport: Viewport = {
   ],
 };
 
-const THEME_SCRIPT = `(function(){try{var p=localStorage.getItem("tempo-theme")||"system";var d=p==="dark"||(p==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()`;
+// Applies the saved Light / Dark / System choice before first paint. Inside the pop-up on another website (/embed pages, and
+// the pages they move on to with ?embed=1) the website's own light or dark look wins: public/embed.js passes it as ?theme=,
+// remembered for the rest of the visit, and the page background is left transparent so the glass behind shows through.
+const THEME_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search);var framed=window.top!==window.self&&(/^\\/embed\\//.test(location.pathname)||q.get("embed")==="1");var t=null;if(framed){document.documentElement.dataset.embed="1";t=q.get("theme");if(t==="dark"||t==="light"){try{sessionStorage.setItem("tempo-embed-theme",t)}catch(e){}}else{try{t=sessionStorage.getItem("tempo-embed-theme")}catch(e){}}}var p=localStorage.getItem("tempo-theme")||"system";var d=(t==="dark"||t==="light")?t==="dark":(p==="dark"||(p==="system"&&matchMedia("(prefers-color-scheme: dark)").matches));document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

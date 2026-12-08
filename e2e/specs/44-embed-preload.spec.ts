@@ -7,8 +7,8 @@ const origin = () => new URL(process.env.E2E_BASE_URL ?? "http://localhost:3100"
 // Stands in for the customer's website. It is served from the same host (the route below intercepts this made-up path), because Chrome blocks a public page from loading scripts from localhost.
 const SITE = () => `${origin()}/zz-customer-site`;
 
-async function customerSite(page: Page, body: string, scriptAttrs = `data-slug="${slug}"`) {
-  await page.route(SITE(), (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><html><body style="margin:0">${body}<div style="height:2000px"></div><script src="${origin()}/embed.js" ${scriptAttrs} async></script></body></html>` }));
+async function customerSite(page: Page, body: string, scriptAttrs = `data-slug="${slug}"`, bodyStyle = "margin:0") {
+  await page.route(SITE(), (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><html><body style="${bodyStyle}">${body}<div style="height:2000px"></div><script src="${origin()}/embed.js" ${scriptAttrs} async></script></body></html>` }));
   await page.goto(SITE());
   await page.waitForFunction(() => (window as any).Tempo?.__loaded);
 }
@@ -83,5 +83,60 @@ test.describe("pop-up pre-loading", () => {
     await page.click("button[data-tempo-contact]");
     await expect(page.locator(".tempo-overlay:not(.tempo-warm)")).toBeVisible();
     await expect(page.locator(".tempo-modal.tempo-contact")).toBeVisible();
+  });
+});
+
+test.describe("frosted glass that follows the host page's look", () => {
+  const open = async (page: Page) => {
+    await page.click("[data-tempo-open]");
+    await expect(page.locator(".tempo-overlay:not(.tempo-warm)")).toBeVisible();
+    await expect(page.frameLocator(".tempo-overlay iframe").getByText(/Choose a (location|service)/).first()).toBeVisible({ timeout: 30_000 });
+  };
+  const BTN = `<button data-tempo-open>Book now</button>`;
+
+  test("a light page gets a light glass pop-up, and the booking form inside is see-through", async ({ page }) => {
+    await customerSite(page, BTN, `data-slug="${slug}"`, "margin:0;background:#ffffff;color:#111");
+    await open(page);
+    expect(await page.locator(".tempo-overlay iframe").getAttribute("src")).toContain("theme=light");
+    const modal = page.locator(".tempo-modal");
+    await expect(modal).not.toHaveClass(/tempo-dark/);
+    const css = await modal.evaluate((el) => { const c = getComputedStyle(el); return { filter: c.backdropFilter || (c as any).webkitBackdropFilter, bg: c.backgroundColor }; });
+    expect(css.filter, "frosted: the page behind is blurred").toContain("blur");
+    const alpha = Number(css.bg.match(/rgba?\(([^)]+)\)/)![1].split(",")[3] ?? 1);
+    expect(alpha, "translucent, not solid").toBeLessThan(0.95);
+    // inside, the page paints no background of its own, so the glass shows through
+    const inner = await page.frameLocator(".tempo-overlay iframe").locator("body").evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(inner).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    expect(await page.frameLocator(".tempo-overlay iframe").locator("html").getAttribute("data-theme")).toBe("light");
+  });
+
+  for (const [name, style] of [
+    ["a plain dark colour", "margin:0;background:#101015;color:#eee"],
+    ["a dark gradient", "margin:0;background:linear-gradient(135deg,#0f172a,#312e81 50%,#4c1d95);color:#eee"],
+    ["light text with no background set", "margin:0;color:#f2f2f2"],
+  ] as const) {
+    test(`a dark page (${name}) gets a dark glass pop-up with the dark theme inside`, async ({ page }) => {
+      await customerSite(page, BTN, `data-slug="${slug}"`, style);
+      await open(page);
+      expect(await page.locator(".tempo-overlay iframe").getAttribute("src")).toContain("theme=dark");
+      await expect(page.locator(".tempo-modal")).toHaveClass(/tempo-dark/);
+      expect(await page.frameLocator(".tempo-overlay iframe").locator("html").getAttribute("data-theme")).toBe("dark");
+    });
+  }
+
+  test("data-theme on the script tag overrides what the page looks like", async ({ page }) => {
+    await customerSite(page, BTN, `data-slug="${slug}" data-theme="dark"`, "margin:0;background:#fff;color:#111");
+    await open(page);
+    expect(await page.locator(".tempo-overlay iframe").getAttribute("src")).toContain("theme=dark");
+    await expect(page.locator(".tempo-modal")).toHaveClass(/tempo-dark/);
+  });
+
+  test("the inline contact form is glass too, in the page's look", async ({ page }) => {
+    await customerSite(page, `<div data-tempo-form></div>`, `data-slug="${slug}"`, "margin:0;background:#101015;color:#eee");
+    const f = page.locator("iframe.tempo-inline");
+    await expect(f).toBeVisible({ timeout: 20_000 });
+    await expect(f).toHaveClass(/tempo-dark/);
+    expect(await f.getAttribute("src")).toContain("theme=dark");
+    expect(await f.evaluate((el) => getComputedStyle(el).backdropFilter || (getComputedStyle(el) as any).webkitBackdropFilter)).toContain("blur");
   });
 });
